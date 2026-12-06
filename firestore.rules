@@ -1,0 +1,452 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Authorized ELEVATE Administrator UID
+    function isAuthorizedAdmin() {
+      return request.auth != null &&
+        request.auth.uid == 'QdOepojzpPV8cTB8jSqgU003lGL2';
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptionalIsoDate(val) {
+      return val is string && (val == '' || val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+    }
+
+    function isRequiredIsoDate(val) {
+      return val is string && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // Exact original public inquiry submission validation (6 fields only)
+    function isValidPublicInquiry() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['name', 'email', 'business', 'message', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'email', 'business', 'message', 'status', 'createdAt']) &&
+        isNonEmptyString(data.name, 100) &&
+        isNonEmptyString(data.email, 254) &&
+        isOptionalString(data.business, 120) &&
+        isNonEmptyString(data.message, 3000) &&
+        data.status == 'Pending' &&
+        data.createdAt == request.time;
+    }
+
+    // Client validation (businessName may be empty string)
+    function isValidClientPayload(data) {
+      return data.keys().hasAll(['fullName', 'email', 'phone', 'businessName', 'notes', 'createdAt', 'updatedAt', 'sourceInquiryId']) &&
+        data.keys().hasOnly(['fullName', 'email', 'phone', 'businessName', 'notes', 'createdAt', 'updatedAt', 'sourceInquiryId']) &&
+        isNonEmptyString(data.fullName, 120) &&
+        isNonEmptyString(data.email, 254) &&
+        isOptionalString(data.phone, 40) &&
+        isOptionalString(data.businessName, 120) &&
+        isOptionalString(data.notes, 4000) &&
+        (data.sourceInquiryId == null || isNonEmptyString(data.sourceInquiryId, 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProjectStatus(status) {
+      return status in ['Pending', 'In Progress', 'Under Review', 'Completed'];
+    }
+
+    // Project validation (startDate and dueDate stored as YYYY-MM-DD or '')
+    function isValidProjectPayload(data) {
+      return data.keys().hasAll(['clientId', 'projectName', 'description', 'serviceType', 'status', 'startDate', 'dueDate', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['clientId', 'projectName', 'description', 'serviceType', 'status', 'startDate', 'dueDate', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.clientId, 128) &&
+        isNonEmptyString(data.projectName, 160) &&
+        isOptionalString(data.description, 4000) &&
+        isNonEmptyString(data.serviceType, 100) &&
+        isValidProjectStatus(data.status) &&
+        isOptionalIsoDate(data.startDate) &&
+        isOptionalIsoDate(data.dueDate) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvoiceStatus(status) {
+      return status in ['Draft', 'Sent', 'Partially Paid', 'Paid', 'Overdue', 'Cancelled'];
+    }
+
+    // Invoice validation (admin-only)
+    function isValidInvoicePayload(data) {
+      return data.keys().hasAll(['invoiceNumber', 'clientId', 'projectId', 'currency', 'items', 'subtotal', 'total', 'status', 'issueDate', 'dueDate', 'notes', 'terms', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['invoiceNumber', 'clientId', 'projectId', 'currency', 'items', 'subtotal', 'total', 'status', 'issueDate', 'dueDate', 'notes', 'terms', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.invoiceNumber, 50) &&
+        isNonEmptyString(data.clientId, 128) &&
+        (data.projectId == null || isNonEmptyString(data.projectId, 128)) &&
+        isNonEmptyString(data.currency, 10) &&
+        data.items is list &&
+        data.items.size() >= 1 &&
+        data.items.size() <= 100 &&
+        data.subtotal is number &&
+        data.subtotal >= 0 &&
+        data.total is number &&
+        data.total >= 0 &&
+        isValidInvoiceStatus(data.status) &&
+        isRequiredIsoDate(data.issueDate) &&
+        isOptionalIsoDate(data.dueDate) &&
+        isOptionalString(data.notes, 2000) &&
+        isOptionalString(data.terms, 2000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentMethod(method) {
+      return method in ['Bank Transfer', 'Mobile Money', 'Cash', 'Cheque', 'Other'];
+    }
+
+    // Payment record-keeping validation (admin-only, no card/bank credentials)
+    function isValidPaymentPayload(data) {
+      return data.keys().hasAll(['invoiceId', 'clientId', 'amount', 'currency', 'paymentDate', 'method', 'reference', 'notes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['invoiceId', 'clientId', 'amount', 'currency', 'paymentDate', 'method', 'reference', 'notes', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.invoiceId, 128) &&
+        isNonEmptyString(data.clientId, 128) &&
+        data.amount is number &&
+        data.amount > 0 &&
+        isNonEmptyString(data.currency, 10) &&
+        isRequiredIsoDate(data.paymentDate) &&
+        isValidPaymentMethod(data.method) &&
+        isOptionalString(data.reference, 120) &&
+        isOptionalString(data.notes, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTaskPriority(priority) {
+      return priority in ['Low', 'Medium', 'High'];
+    }
+
+    function isValidTaskStatus(status) {
+      return status in ['To Do', 'In Progress', 'Completed'];
+    }
+
+    // Task validation (admin-only)
+    function isValidTaskPayload(data) {
+      return data.keys().hasAll(['title', 'description', 'clientId', 'projectId', 'priority', 'status', 'startDate', 'dueDate', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'description', 'clientId', 'projectId', 'priority', 'status', 'startDate', 'dueDate', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.title, 160) &&
+        isOptionalString(data.description, 4000) &&
+        (data.clientId == null || isNonEmptyString(data.clientId, 128)) &&
+        (data.projectId == null || isNonEmptyString(data.projectId, 128)) &&
+        isValidTaskPriority(data.priority) &&
+        isValidTaskStatus(data.status) &&
+        isOptionalIsoDate(data.startDate) &&
+        isOptionalIsoDate(data.dueDate) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivityType(activityType) {
+      return activityType in ['Meeting', 'Phone Call', 'Email Follow-up', 'General Update'];
+    }
+
+    // Client activity history validation (admin-only)
+    function isValidClientActivityPayload(data) {
+      return data.keys().hasAll(['clientId', 'projectId', 'activityType', 'description', 'activityDate', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['clientId', 'projectId', 'activityType', 'description', 'activityDate', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.clientId, 128) &&
+        (data.projectId == null || isNonEmptyString(data.projectId, 128)) &&
+        isValidActivityType(data.activityType) &&
+        isNonEmptyString(data.description, 4000) &&
+        isRequiredIsoDate(data.activityDate) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOpportunityStage(stage) {
+      return stage in ['New Lead', 'Contacted', 'Qualified', 'Proposal Sent', 'Negotiation', 'Won', 'Lost'];
+    }
+
+    function isValidQuotationStatus(status) {
+      return status in ['Draft', 'Sent', 'Accepted', 'Rejected', 'Expired'];
+    }
+
+    function isValidMarketingChannel(channel) {
+      return channel in ['Website', 'Google Search', 'Social Media', 'Referral', 'Email Campaign', 'Direct Outreach', 'Event / Offline', 'Unknown'];
+    }
+
+    function isValidCampaignStatus(status) {
+      return status in ['Active', 'Paused', 'Completed'];
+    }
+
+    function isValidServicePackage(pkg) {
+      return pkg is map &&
+        pkg.keys().hasAll(['id', 'name', 'priceUgx', 'deliveryTimeline', 'features', 'isActive']) &&
+        pkg.keys().hasOnly(['id', 'name', 'priceUgx', 'deliveryTimeline', 'features', 'isActive']) &&
+        isNonEmptyString(pkg.id, 128) &&
+        isNonEmptyString(pkg.name, 100) &&
+        pkg.priceUgx is number &&
+        pkg.priceUgx >= 0 &&
+        isOptionalString(pkg.deliveryTimeline, 100) &&
+        pkg.features is list &&
+        pkg.features.size() <= 30 &&
+        (pkg.features.size() == 0 || isNonEmptyString(pkg.features[0], 1000)) &&
+        pkg.isActive is bool;
+    }
+
+    // Phase 4: Services catalog validation (admin-only)
+    function isValidServicePayload(data) {
+      return data.keys().hasAll(['name', 'category', 'description', 'isActive', 'packages', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'category', 'description', 'isActive', 'packages', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.name, 140) &&
+        isNonEmptyString(data.category, 80) &&
+        isOptionalString(data.description, 2000) &&
+        data.isActive is bool &&
+        data.packages is list &&
+        data.packages.size() >= 1 &&
+        data.packages.size() <= 25 &&
+        isValidServicePackage(data.packages[0]) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOpportunityStageEvent(evt) {
+      return evt is map &&
+        evt.keys().hasAll(['stage', 'changedAt']) &&
+        evt.keys().hasOnly(['stage', 'changedAt']) &&
+        isValidOpportunityStage(evt.stage) &&
+        evt.changedAt is string &&
+        evt.changedAt.size() <= 64 &&
+        evt.changedAt.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$');
+    }
+
+    // Phase 4: Sales pipeline opportunities validation (admin-only)
+    function isValidOpportunityPayload(data) {
+      return data.keys().hasAll(['title', 'inquiryId', 'clientId', 'serviceId', 'stage', 'value', 'currency', 'expectedCloseDate', 'priority', 'sourceChannel', 'campaignId', 'notes', 'lostReason', 'stageHistory', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'inquiryId', 'clientId', 'serviceId', 'stage', 'value', 'currency', 'expectedCloseDate', 'priority', 'sourceChannel', 'campaignId', 'notes', 'lostReason', 'stageHistory', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.title, 160) &&
+        (data.inquiryId == null || isNonEmptyString(data.inquiryId, 128)) &&
+        (data.clientId == null || isNonEmptyString(data.clientId, 128)) &&
+        (data.serviceId == null || isNonEmptyString(data.serviceId, 128)) &&
+        isValidOpportunityStage(data.stage) &&
+        data.value is number &&
+        data.value >= 0 &&
+        isNonEmptyString(data.currency, 10) &&
+        isOptionalIsoDate(data.expectedCloseDate) &&
+        isValidTaskPriority(data.priority) &&
+        isNonEmptyString(data.sourceChannel, 80) &&
+        (data.campaignId == null || isNonEmptyString(data.campaignId, 128)) &&
+        isOptionalString(data.notes, 4000) &&
+        isOptionalString(data.lostReason, 500) &&
+        data.stageHistory is list &&
+        data.stageHistory.size() <= 40 &&
+        (data.stageHistory.size() == 0 || isValidOpportunityStageEvent(data.stageHistory[0])) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidQuotationLineItem(item) {
+      return item is map &&
+        item.keys().hasAll(['serviceId', 'packageName', 'description', 'quantity', 'unitPrice', 'total']) &&
+        item.keys().hasOnly(['serviceId', 'packageName', 'description', 'quantity', 'unitPrice', 'total']) &&
+        (item.serviceId == null || isNonEmptyString(item.serviceId, 128)) &&
+        isOptionalString(item.packageName, 300) &&
+        isNonEmptyString(item.description, 300) &&
+        item.quantity is number &&
+        item.quantity > 0 &&
+        item.unitPrice is number &&
+        item.unitPrice >= 0 &&
+        item.total is number &&
+        item.total >= 0 &&
+        (item.total - (item.quantity * item.unitPrice)) >= -0.01 &&
+        (item.total - (item.quantity * item.unitPrice)) <= 0.01;
+    }
+
+    // Phase 4: Quotations validation & financial reconciliation (admin-only)
+    function isValidQuotationPayload(data) {
+      return data.keys().hasAll(['quotationNumber', 'clientId', 'opportunityId', 'currency', 'items', 'subtotal', 'discountType', 'discountValue', 'discountAmount', 'total', 'status', 'issueDate', 'validUntil', 'terms', 'notes', 'convertedInvoiceId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['quotationNumber', 'clientId', 'opportunityId', 'currency', 'items', 'subtotal', 'discountType', 'discountValue', 'discountAmount', 'total', 'status', 'issueDate', 'validUntil', 'terms', 'notes', 'convertedInvoiceId', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.quotationNumber, 50) &&
+        isNonEmptyString(data.clientId, 128) &&
+        (data.opportunityId == null || isNonEmptyString(data.opportunityId, 128)) &&
+        isNonEmptyString(data.currency, 10) &&
+        data.items is list &&
+        data.items.size() >= 1 &&
+        data.items.size() <= 100 &&
+        isValidQuotationLineItem(data.items[0]) &&
+        data.subtotal is number &&
+        data.subtotal >= 0 &&
+        data.discountType in ['fixed', 'percent'] &&
+        data.discountValue is number &&
+        data.discountValue >= 0 &&
+        (data.discountType != 'percent' || data.discountValue <= 100) &&
+        data.discountAmount is number &&
+        data.discountAmount >= 0 &&
+        data.discountAmount <= data.subtotal &&
+        (data.discountType != 'fixed' || data.discountAmount <= data.subtotal) &&
+        data.total is number &&
+        data.total >= 0 &&
+        data.total <= data.subtotal &&
+        (data.subtotal - data.discountAmount - data.total) >= -0.01 &&
+        (data.subtotal - data.discountAmount - data.total) <= 0.01 &&
+        isValidQuotationStatus(data.status) &&
+        isRequiredIsoDate(data.issueDate) &&
+        isOptionalIsoDate(data.validUntil) &&
+        (data.validUntil == '' || data.validUntil >= data.issueDate) &&
+        isOptionalString(data.terms, 2000) &&
+        isOptionalString(data.notes, 2000) &&
+        (data.convertedInvoiceId == null || isNonEmptyString(data.convertedInvoiceId, 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Phase 4: Marketing campaigns validation (admin-only)
+    function isValidCampaignPayload(data) {
+      return data.keys().hasAll(['name', 'channel', 'status', 'startDate', 'endDate', 'budgetUgx', 'attributedInquiryIds', 'notes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'channel', 'status', 'startDate', 'endDate', 'budgetUgx', 'attributedInquiryIds', 'notes', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.name, 140) &&
+        isValidMarketingChannel(data.channel) &&
+        isValidCampaignStatus(data.status) &&
+        isOptionalIsoDate(data.startDate) &&
+        isOptionalIsoDate(data.endDate) &&
+        (data.startDate == '' || data.endDate == '' || data.endDate >= data.startDate) &&
+        data.budgetUgx is number &&
+        data.budgetUgx >= 0 &&
+        data.attributedInquiryIds is list &&
+        data.attributedInquiryIds.size() <= 500 &&
+        (data.attributedInquiryIds.size() == 0 || isNonEmptyString(data.attributedInquiryIds[0], 128)) &&
+        isOptionalString(data.notes, 2000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Existing inquiries collection:
+    // - Anyone can submit valid inquiries
+    // - Only the authorized administrator can read, update, or delete inquiries
+    match /inquiries/{inquiryId} {
+      allow create: if isValidPublicInquiry();
+      allow read, update, delete: if isAuthorizedAdmin();
+    }
+
+    // Clients collection: strictly administrator-only
+    match /clients/{clientId} {
+      allow read, delete: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin() && isValidClientPayload(request.resource.data);
+      allow update: if isAuthorizedAdmin() &&
+        isValidClientPayload(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.sourceInquiryId == resource.data.sourceInquiryId;
+    }
+
+    // Projects collection: strictly administrator-only
+    match /projects/{projectId} {
+      allow read, delete: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin() && isValidProjectPayload(request.resource.data);
+      allow update: if isAuthorizedAdmin() &&
+        isValidProjectPayload(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    // Invoices collection: strictly administrator-only
+    match /invoices/{invoiceId} {
+      allow read, delete: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin() && isValidInvoicePayload(request.resource.data);
+      allow update: if isAuthorizedAdmin() &&
+        isValidInvoicePayload(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    // Payments collection (record-keeping only): strictly administrator-only
+    match /payments/{paymentId} {
+      allow read, delete: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin() && isValidPaymentPayload(request.resource.data);
+      allow update: if isAuthorizedAdmin() &&
+        isValidPaymentPayload(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.invoiceId == resource.data.invoiceId &&
+        request.resource.data.clientId == resource.data.clientId;
+    }
+
+    // Tasks collection: strictly administrator-only
+    match /tasks/{taskId} {
+      allow read, delete: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin() && isValidTaskPayload(request.resource.data);
+      allow update: if isAuthorizedAdmin() &&
+        isValidTaskPayload(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    // Client activity history collection: strictly administrator-only
+    match /clientActivities/{activityId} {
+      allow read, delete: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin() && isValidClientActivityPayload(request.resource.data);
+      allow update: if isAuthorizedAdmin() &&
+        isValidClientActivityPayload(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.clientId == resource.data.clientId;
+    }
+
+    // Phase 4: Services catalog collection (strictly administrator-only)
+    match /services/{serviceId} {
+      allow read, delete: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin() &&
+        isValidServicePayload(request.resource.data) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if isAuthorizedAdmin() &&
+        isValidServicePayload(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time;
+    }
+
+    // Phase 4: Sales pipeline opportunities collection (strictly administrator-only)
+    match /opportunities/{opportunityId} {
+      allow read, delete: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin() &&
+        isValidOpportunityPayload(request.resource.data) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if isAuthorizedAdmin() &&
+        isValidOpportunityPayload(request.resource.data) &&
+        (resource.data.inquiryId == null || request.resource.data.inquiryId == resource.data.inquiryId) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time;
+    }
+
+    // Phase 4: Quotations collection (strictly administrator-only, immutable once converted)
+    match /quotations/{quotationId} {
+      allow read: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin() &&
+        isValidQuotationPayload(request.resource.data) &&
+        request.resource.data.convertedInvoiceId == null &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if isAuthorizedAdmin() &&
+        resource.data.convertedInvoiceId == null &&
+        isValidQuotationPayload(request.resource.data) &&
+        (request.resource.data.convertedInvoiceId == null ||
+          (resource.data.status == 'Accepted' &&
+           request.resource.data.status == 'Accepted' &&
+           request.resource.data.convertedInvoiceId == ('inv_qt_' + quotationId))) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time;
+      allow delete: if isAuthorizedAdmin() &&
+        resource.data.convertedInvoiceId == null;
+    }
+
+    // Phase 4: Marketing campaigns collection (strictly administrator-only)
+    match /campaigns/{campaignId} {
+      allow read, delete: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin() &&
+        isValidCampaignPayload(request.resource.data) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if isAuthorizedAdmin() &&
+        isValidCampaignPayload(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time;
+    }
+
+    // Deny access to all other collections by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

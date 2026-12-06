@@ -1,0 +1,26 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Firebase CLI local cache & emulator state
+.firebase/
+
+# Credentials, service accounts & private keys
+*service-account*.json
+*serviceAccount*.json
+*service_account*.json
+*firebase-adminsdk*.json
+credentials.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+
+# Local workspace backup exports
+elevate-workspace-backup-*.json

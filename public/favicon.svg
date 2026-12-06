@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="elevateBg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="100%" stop-color="#5B21B6" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#070913" />
+  <rect x="4" y="4" width="56" height="56" rx="13" fill="url(#elevateBg)" />
+  <path
+    d="M32 15L19 20.5V30.5C19 39.2 24.5 47.1 32 49.5C39.5 47.1 45 39.2 45 30.5V20.5L32 15Z"
+    stroke="#FFFFFF"
+    stroke-width="3"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M26.5 32.5L30.2 36.2L37.8 28.2"
+    stroke="#FFFFFF"
+    stroke-width="3"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

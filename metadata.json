@@ -1,0 +1,6 @@
+{
+  "name": "ELEVATE Admin Dashboard",
+  "description": "Private administrator portal for managing ELEVATE Business Solutions client inquiries and workflow statuses.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
